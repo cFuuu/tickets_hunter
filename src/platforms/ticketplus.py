@@ -390,11 +390,41 @@ async def nodriver_ticketplus_account_sign_in(tab, config_dict):
                 await asyncio.sleep(random.uniform(0.1, 0.3))
                 is_filled_form = True
 
-                if country_code=="+886":
+                # A country code that could not be read is the site default (+886).
+                if not country_code:
+                    try:
+                        country_code = (await tab.evaluate(
+                            '(() => { const el = document.querySelector(\'input[placeholder="區碼"]\'); return el ? el.value : ""; })()'
+                        ) or "").strip()
+                    except Exception as exc:
+                        debug.log(f"[TICKETPLUS SIGNIN] country code js error: {exc}")
+                if country_code in ("", "+886"):
                     # only this case to auto sumbmit.
-                    debug.log("[TICKETPLUS SIGNIN] press enter")
-                    await tab.send(cdp.input_.dispatch_key_event("keyDown", code="Enter", key="Enter", text="\r", windows_virtual_key_code=13))
-                    await tab.send(cdp.input_.dispatch_key_event("keyUp", code="Enter", key="Enter", text="\r", windows_virtual_key_code=13))
+                    # The submit button stays disabled until the form validates:
+                    # click it once enabled, else fall back to Enter.
+                    is_clicked = False
+                    for _ in range(10):
+                        try:
+                            is_clicked = await tab.evaluate('''
+                                (() => {
+                                    const pw = document.querySelector('input[type="password"]');
+                                    const form = pw && pw.closest('form');
+                                    const btn = form && form.querySelector('button[type="submit"]');
+                                    if (!btn || btn.disabled || btn.classList.contains('v-btn--disabled')) return false;
+                                    btn.click();
+                                    return true;
+                                })()
+                            ''')
+                        except Exception as exc:
+                            debug.log(f"[TICKETPLUS SIGNIN] submit click error: {exc}")
+                        if is_clicked:
+                            debug.log("[TICKETPLUS SIGNIN] login button clicked")
+                            break
+                        await asyncio.sleep(0.2)
+                    if not is_clicked:
+                        debug.log("[TICKETPLUS SIGNIN] press enter")
+                        await tab.send(cdp.input_.dispatch_key_event("keyDown", code="Enter", key="Enter", text="\r", windows_virtual_key_code=13))
+                        await tab.send(cdp.input_.dispatch_key_event("keyUp", code="Enter", key="Enter", text="\r", windows_virtual_key_code=13))
                     await asyncio.sleep(random.uniform(0.8, 1.2))
                     # PS: ticketplus country field may not located at your target country.
                     is_submited = True
