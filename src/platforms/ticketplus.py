@@ -13,6 +13,7 @@ from zendriver import cdp
 
 import util
 from nodriver_common import (
+    cdp_click_at,
     check_and_handle_pause,
     evaluate_with_pause_check,
     get_card_prefix,
@@ -810,6 +811,22 @@ async def nodriver_ticketplus_date_auto_select(tab, config_dict):
                     console.log('[TicketPlus BUTTON] Found button:', buttonText);
 
                     try {{
+                        // Prefer a trusted click from Python (CDP mouse event): a
+                        // dispatchEvent click has isTrusted=false, which the site can
+                        // tell apart from a real one. Hand back the button centre.
+                        buyButton.scrollIntoView({{ block: 'center' }});
+                        const rect = buyButton.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0) {{
+                            return {{
+                                success: true,
+                                action: 'button_located',
+                                clickX: rect.left + rect.width / 2,
+                                clickY: rect.top + rect.height / 2,
+                                matchedCount: matchedContainers.length,
+                                targetText: containerText,
+                                buttonText: buttonText
+                            }};
+                        }}
                         const event = new MouseEvent('click', {{
                             bubbles: true,
                             cancelable: true,
@@ -836,6 +853,14 @@ async def nodriver_ticketplus_date_auto_select(tab, config_dict):
             ''')
 
             parsed_result = util.parse_nodriver_result(click_result)
+
+            if isinstance(parsed_result, dict) and parsed_result.get('success') \
+                    and parsed_result.get('action') == 'button_located':
+                try:
+                    await cdp_click_at(tab, parsed_result['clickX'], parsed_result['clickY'])
+                except Exception as exc:
+                    debug.log(f"[TicketPlus DATE] CDP click failed: {exc}")
+                    parsed_result = {'success': False, 'error': f'CDP click failed: {exc}'}
 
             if isinstance(parsed_result, dict) and parsed_result.get('success'):
                 debug.log(f"Date selection and click successful: {parsed_result.get('action', 'unknown')}")
